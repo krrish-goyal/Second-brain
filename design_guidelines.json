@@ -1,0 +1,212 @@
+{
+  "project_name": "Second Brain Voice",
+  "identity": {
+    "persona": "E1 - Anti-AI Designer",
+    "core_philosophy": "Speed, Clarity, Deep Focus. A tool for thought, not just recording.",
+    "emotional_tone": "Intimate, Futuristic, Sharp, Privacy-Focused"
+  },
+  "design_system": {
+    "theme": "Deep Obsidian (Dark Mode Only)",
+    "colors": {
+      "background": {
+        "primary": "#050505",
+        "secondary": "#0A0A0A",
+        "card": "#141414",
+        "floating": "#1C1C1C"
+      },
+      "text": {
+        "primary": "#EDEDED",
+        "secondary": "#888888",
+        "tertiary": "#555555",
+        "accent": "#FFFFFF"
+      },
+      "brand": {
+        "primary": "#FFFFFF",
+        "recording_active": "#FF453A",
+        "ai_processing": "#9D4EDD",
+        "highlight": "#FFE600"
+      },
+      "categories": {
+        "hopper": "#8E8E93",
+        "vinayak_screens": "#5E5CE6",
+        "todos": "#30D158",
+        "reminders": "#FF9F0A",
+        "the_vault": "#BF5AF2",
+        "ideas": "#64D2FF"
+      },
+      "border": {
+        "subtle": "#222222",
+        "active": "#444444"
+      }
+    },
+    "typography": {
+      "font_family_headings": "System",
+      "font_family_body": "System",
+      "font_family_mono": "System",
+      "scale": {
+        "hero": {
+          "size": 40,
+          "weight": "700",
+          "line_height": 48,
+          "letter_spacing": -1
+        },
+        "h1": {
+          "size": 32,
+          "weight": "600",
+          "line_height": 40,
+          "letter_spacing": -0.5
+        },
+        "h2": {
+          "size": 24,
+          "weight": "600",
+          "line_height": 32,
+          "letter_spacing": -0.3
+        },
+        "body_lg": {
+          "size": 18,
+          "weight": "400",
+          "line_height": 28
+        },
+        "body": {
+          "size": 16,
+          "weight": "400",
+          "line_height": 24
+        },
+        "caption": {
+          "size": 13,
+          "weight": "500",
+          "letter_spacing": 0.5,
+          "uppercase": true
+        },
+        "mono": {
+          "size": 14,
+          "weight": "400"
+        }
+      }
+    },
+    "spacing": {
+      "xs": 4,
+      "sm": 8,
+      "md": 16,
+      "lg": 24,
+      "xl": 32,
+      "xxl": 48,
+      "section": 64
+    },
+    "radius": {
+      "sm": 8,
+      "md": 16,
+      "lg": 24,
+      "xl": 32,
+      "full": 9999
+    },
+    "shadows": {
+      "card": {
+        "shadowColor": "#000",
+        "shadowOffset": { "width": 0, "height": 4 },
+        "shadowOpacity": 0.3,
+        "shadowRadius": 8,
+        "elevation": 5
+      },
+      "glow": {
+        "shadowColor": "#FFFFFF",
+        "shadowOffset": { "width": 0, "height": 0 },
+        "shadowOpacity": 0.15,
+        "shadowRadius": 20,
+        "elevation": 10
+      }
+    }
+  },
+  "components": {
+    "buttons": {
+      "primary": {
+        "bg": "#FFFFFF",
+        "text": "#000000",
+        "radius": "full",
+        "height": 56,
+        "text_style": "font-bold tracking-wide"
+      },
+      "record_fab": {
+        "size": 80,
+        "bg": "#FF453A",
+        "icon_color": "#FFFFFF",
+        "animation": "pulse"
+      }
+    },
+    "cards": {
+      "recording_item": {
+        "bg": "#141414",
+        "border": "#222222",
+        "radius": "xl",
+        "padding": "lg"
+      }
+    },
+    "inputs": {
+      "search": {
+        "bg": "#1C1C1C",
+        "text": "#EDEDED",
+        "placeholder": "#666666",
+        "radius": "full",
+        "height": 48
+      }
+    }
+  },
+  "layout_strategies": {
+    "dashboard": {
+      "type": "vertical_stack",
+      "header_style": "minimal_greeting",
+      "category_nav": "horizontal_pill_scroll",
+      "list_style": "masonry_or_list"
+    },
+    "recording_screen": {
+      "type": "immersive_modal",
+      "focus": "center_pulsing_orb",
+      "background": "blur_or_solid_black"
+    }
+  },
+  "motion": {
+    "type": "spring_physics",
+    "definitions": {
+      "pulse": "Infinite scale animation (1.0 -> 1.2 -> 1.0)",
+      "slide_up": "Enter from bottom with heavy damping",
+      "fade_scale": "Opacity 0->1 + Scale 0.95->1"
+    }
+  },
+  "assets": {
+    "icons": {
+      "library": "lucide-react-native",
+      "style": "stroke-width-2",
+      "mapping": {
+        "record": "Mic",
+        "stop": "Square",
+        "play": "Play",
+        "pause": "Pause",
+        "settings": "Settings",
+        "search": "Search",
+        "back": "ArrowLeft",
+        "close": "X",
+        "check": "Check",
+        "menu": "Menu"
+      }
+    }
+  },
+  "guidelines_for_main_agent": [
+    "Strictly follow the 'Deep Obsidian' color palette. Do not introduce random grays.",
+    "Use 'StyleSheet.create' for all styles to ensure performance in React Native.",
+    "Use 'react-native-reanimated' for the recording pulse animation. It is critical for the 'feel'.",
+    "Ensure touch targets are at least 48x48dp.",
+    "The 'Home' screen should feel like a feed of thoughts, not just a file list.",
+    "Categories are: Hopper, Vinayak Screens, To-Dos, Reminders, The Vault, Ideas/Brainstorm.",
+    "Use specific colors for categories to allow quick visual scanning.",
+    "No authentication screens. Boot directly to Dashboard.",
+    "Speed is key. Avoid heavy layouts. Use simple Views and Texts.",
+    "For the 'Processing' screen, simulate a technical, AI-driven process (e.g., terminal text or a morphing shape).",
+    "Data-testid attributes are mandatory for all interactive elements (buttons, list items, tabs)."
+  ],
+  "universal_guidelines": [
+    "Dark colors look good when used independently without gradients. DO NOT use dark colors as gradients.",
+    "Create depth through layered design elements (Cards on Background).",
+    "NEVER use AI assistant Emoji characters like 🤖🧠 in the UI. Use clean icons instead.",
+    "Every interaction needs feedback (use standard TouchableOpacity activeOpacity or Haptics)."
+  ]
+}
