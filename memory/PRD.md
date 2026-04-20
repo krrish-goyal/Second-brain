@@ -1,0 +1,84 @@
+# Second Brain - Voice Recording App PRD
+
+## Overview
+A "second brain" voice-recording app designed for speed. Record a thought, and the app automatically transcribes it using OpenAI Whisper and categorizes it using GPT-4o-mini.
+
+## Target Platform
+- Android (Google Pixel 8)
+- React Native / Expo (cross-platform capable)
+
+## Core Features
+
+### 1. Voice Recording
+- Instant recording via FAB button
+- Haptic feedback on start/stop
+- Pulsing animation during recording
+- Live timer display
+- Auto-upload after stopping
+
+### 2. AI Pipeline (Backend)
+- **Step A - Transcription**: OpenAI Whisper (whisper-1) via Emergent LLM Key
+- **Step B - Categorization**: GPT-4o-mini via Emergent LLM Key
+- Returns structured JSON: category, title, extracted_action, transcript
+
+### 3. Categories
+| Category | Color | Triggers |
+|---|---|---|
+| Hopper | #8E8E93 | prebiotic soda, flavors, packaging, R&D |
+| Vinayak Screens | #5E5CE6 | printing, clients, workshops, production |
+| To-Dos | #30D158 | action items, tasks, "I need to" |
+| Reminders | #FF9F0A | specific times, dates |
+| The Vault | #BF5AF2 | reference info, addresses, hex codes |
+| Ideas / Brainstorm | #64D2FF | general thoughts (default) |
+
+### 4. Dashboard
+- Categorized list of past recordings
+- Horizontal scrollable category pills for filtering
+- Recording cards with category label, title, transcript preview, action items
+- Delete functionality
+- Pull-to-refresh
+
+### 5. Recording Detail View
+- Full transcript display
+- Category badge
+- Action item highlight
+- Delete option
+
+## Tech Stack
+- **Frontend**: Expo SDK 54, React Native, expo-router, expo-audio, react-native-reanimated, lucide-react-native
+- **Backend**: FastAPI, Python, emergentintegrations library
+- **Database**: MongoDB (motor async driver)
+- **AI**: OpenAI Whisper (STT), GPT-4o-mini (categorization) via Emergent LLM Key
+
+## API Endpoints
+| Method | Path | Description |
+|---|---|---|
+| GET | /api/ | Health check |
+| POST | /api/recordings/upload | Upload audio → transcribe → categorize → save |
+| GET | /api/recordings | List all recordings (optional ?category= filter) |
+| GET | /api/recordings/{id} | Get single recording |
+| DELETE | /api/recordings/{id} | Delete recording |
+| GET | /api/categories/stats | Category counts |
+
+## Design System
+- **Theme**: Deep Obsidian (Dark Mode Only)
+- **Primary BG**: #050505
+- **Card BG**: #141414
+- **Recording Active**: #FF453A
+- **AI Processing**: #9D4EDD
+- **Text**: #EDEDED / #888888
+
+## Authentication
+- None (single-user local app)
+
+## Status
+- [x] Backend API complete
+- [x] Dashboard with category filtering
+- [x] Recording screen with pulse animation
+- [x] Recording detail view
+- [x] Delete functionality
+- [x] AI transcription pipeline (Whisper + GPT-4o-mini)
+- [x] Seed data for demo
+
+## Business Enhancement
+- **Subscription model**: Offer premium categories or export-to-Notion/Google Docs integration for power users who want to sync their "second brain" across tools.
