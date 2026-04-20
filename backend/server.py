@@ -1,5 +1,5 @@
 from fastapi import FastAPI, APIRouter, UploadFile, File, HTTPException, Query, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import RedirectResponse, HTMLResponse
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -272,10 +272,14 @@ async def calendar_login(request: Request):
         prompt="consent",
     )
 
-    # Store state and redirect_uri for callback
+    # Store state, redirect_uri, and code_verifier for callback
     await db.oauth_state.update_one(
         {"type": "calendar"},
-        {"$set": {"state": state, "redirect_uri": redirect_uri}},
+        {"$set": {
+            "state": state,
+            "redirect_uri": redirect_uri,
+            "code_verifier": flow.code_verifier,
+        }},
         upsert=True,
     )
 
@@ -290,25 +294,35 @@ async def calendar_callback(request: Request, code: str = None, error: str = Non
     if not code:
         raise HTTPException(status_code=400, detail="No authorization code")
 
-    # Get stored redirect_uri
+    # Get stored redirect_uri and code_verifier
     state_doc = await db.oauth_state.find_one({"type": "calendar"}, {"_id": 0})
     redirect_uri = state_doc["redirect_uri"] if state_doc else ""
+    code_verifier = state_doc.get("code_verifier") if state_doc else None
 
-    # Exchange code for tokens
+    # Exchange code for tokens (include code_verifier for PKCE)
+    token_data = {
+        "code": code,
+        "client_id": GOOGLE_CLIENT_ID,
+        "client_secret": GOOGLE_CLIENT_SECRET,
+        "redirect_uri": redirect_uri,
+        "grant_type": "authorization_code",
+    }
+    if code_verifier:
+        token_data["code_verifier"] = code_verifier
+
     token_resp = http_requests.post(
         "https://oauth2.googleapis.com/token",
-        data={
-            "code": code,
-            "client_id": GOOGLE_CLIENT_ID,
-            "client_secret": GOOGLE_CLIENT_SECRET,
-            "redirect_uri": redirect_uri,
-            "grant_type": "authorization_code",
-        },
+        data=token_data,
     ).json()
 
     if "error" in token_resp:
         logger.error(f"Token exchange error: {token_resp}")
-        return RedirectResponse("/?calendar_error=true")
+        return HTMLResponse(content="""
+        <html><body style="background:#050505;color:#FF453A;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;flex-direction:column;">
+        <h2>Connection Failed</h2>
+        <p>Please go back to the app and try again.</p>
+        </body></html>
+        """, status_code=200)
 
     # Get user email
     user_info = http_requests.get(
@@ -332,7 +346,17 @@ async def calendar_callback(request: Request, code: str = None, error: str = Non
     )
 
     logger.info(f"Calendar connected for: {user_info.get('email')}")
-    return RedirectResponse("/?calendar_connected=true")
+
+    # Return success page for mobile (can't redirect back to Expo app easily)
+    email = user_info.get('email', '')
+    return HTMLResponse(content=f"""
+    <html><body style="background:#050505;color:#EDEDED;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;flex-direction:column;text-align:center;padding:24px;">
+    <div style="background:#1A2E1A;border-radius:50%;width:80px;height:80px;display:flex;align-items:center;justify-content:center;font-size:36px;margin-bottom:24px;">✓</div>
+    <h2 style="color:#30D158;margin:0;">Calendar Connected!</h2>
+    <p style="color:#888;margin-top:12px;">Linked to <strong style="color:#EDEDED;">{email}</strong></p>
+    <p style="color:#888;margin-top:24px;">You can close this page and return to the app.<br>New reminders will automatically appear in your Google Calendar.</p>
+    </body></html>
+    """, status_code=200)
 
 @api_router.get("/oauth/calendar/status")
 async def calendar_status():
