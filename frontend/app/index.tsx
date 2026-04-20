@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Mic, Brain, Trash2, ChevronRight } from 'lucide-react-native';
+import { Mic, Brain, Trash2, ChevronRight, Zap } from 'lucide-react-native';
 import { COLORS, CATEGORY_COLORS, CATEGORIES, SPACING, RADIUS } from '../src/constants/theme';
 
 const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
@@ -138,7 +138,15 @@ export default function Dashboard() {
             {recordings.length} thought{recordings.length !== 1 ? 's' : ''} captured
           </Text>
         </View>
-        <Brain size={28} color={COLORS.brand.processing} />
+        <TouchableOpacity
+          testID="triggers-btn"
+          onPress={() => router.push('/triggers')}
+          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          style={styles.triggersBtn}
+        >
+          <Zap size={18} color={COLORS.brand.highlight} />
+          <Text style={styles.triggersBtnText}>Triggers</Text>
+        </TouchableOpacity>
       </View>
 
       {/* Category Pills */}
@@ -235,6 +243,22 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: COLORS.text.secondary,
     marginTop: 2,
+  },
+  triggersBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: COLORS.bg.floating,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm,
+    borderRadius: RADIUS.full,
+    borderWidth: 1,
+    borderColor: COLORS.border.subtle,
+  },
+  triggersBtnText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.brand.highlight,
   },
   pillsScroll: {
     maxHeight: 52,

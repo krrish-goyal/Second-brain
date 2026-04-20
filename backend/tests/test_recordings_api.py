@@ -158,6 +158,45 @@ class TestCategoryStats:
         print(f"✓ GET /api/categories/stats returned stats for {len(data)} categories")
 
 
+class TestCategoryTriggers:
+    """Test category triggers endpoint (new feature)"""
+    
+    def test_get_category_triggers(self):
+        """Test GET /api/categories/triggers returns all trigger keywords"""
+        response = requests.get(f"{BASE_URL}/api/categories/triggers")
+        assert response.status_code == 200
+        data = response.json()
+        assert isinstance(data, dict)
+        
+        # Verify all 5 expected categories are present
+        expected_categories = ["Hopper", "Vinayak Screens", "To-Dos", "Reminders", "Ideas / Brainstorm"]
+        for category in expected_categories:
+            assert category in data, f"Expected category '{category}' not found in triggers"
+            assert isinstance(data[category], list), f"Category '{category}' should have a list of triggers"
+            assert len(data[category]) > 0, f"Category '{category}' should have at least one trigger"
+        
+        # Verify "The Vault" is NOT present
+        assert "The Vault" not in data, "The Vault category should be removed"
+        
+        # Verify exactly 5 categories (no more, no less)
+        assert len(data) == 5, f"Expected exactly 5 categories, got {len(data)}"
+        
+        print(f"✓ GET /api/categories/triggers returned 5 categories with triggers")
+        print(f"  Categories: {', '.join(data.keys())}")
+        for cat, triggers in data.items():
+            print(f"  {cat}: {len(triggers)} triggers")
+    
+    def test_the_vault_category_removed(self):
+        """Test that The Vault category returns empty results"""
+        response = requests.get(f"{BASE_URL}/api/recordings?category=The Vault")
+        assert response.status_code == 200
+        data = response.json()
+        assert isinstance(data, list)
+        # Should return empty list since The Vault category is removed
+        assert len(data) == 0, f"Expected 0 recordings for 'The Vault', got {len(data)}"
+        print("✓ GET /api/recordings?category=The Vault correctly returns empty list")
+
+
 @pytest.fixture
 def api_client():
     """Shared requests session"""

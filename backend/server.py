@@ -53,12 +53,11 @@ class CategoryStats(BaseModel):
 
 CATEGORIZER_SYSTEM_PROMPT = """You are a backend routing engine. Output ONLY a valid JSON object. No markdown, no explanations.
 Categorize the following transcript into EXACTLY ONE of these categories, prioritized in this order:
-1. "Hopper" (Triggers: prebiotic soda, flavors, packaging, carbonation, R&D)
-2. "Vinayak Screens" (Triggers: printing, clients, workshops, production)
-3. "To-Dos" (Triggers: action items, tasks, "I need to")
-4. "Reminders" (Triggers: specific times, dates)
-5. "The Vault" (Triggers: reference info, addresses, hex codes)
-6. "Ideas / Brainstorm" (Default for general thoughts)
+1. "Hopper" (Triggers: prebiotic soda, flavors, packaging, carbonation, marketing, distribution, hopper, ingredients, gut health, probiotics, retail, shelf life, recipe, formulation, brand, launch)
+2. "Vinayak Screens" (Triggers: printing, clients, workshops, production, vinayak, nickel, cobalt, copper, scrap, mesh, screen printing, plating, filtration, metal, alloy, orders, shipment, factory)
+3. "To-Dos" (Triggers: action items, tasks, "I need to", buy, send, fix, call, schedule, complete, finish, submit, prepare)
+4. "Reminders" (Triggers: specific times, dates, remind, remember, tomorrow, next week, deadline, appointment, meeting, alarm, due date, follow up)
+5. "Ideas / Brainstorm" (Default for general thoughts)
 
 Output Schema:
 {
@@ -112,6 +111,34 @@ async def categorize_transcript(transcript: str) -> dict:
         }
 
     return result
+
+# ─── Category Triggers Config ───
+
+CATEGORY_TRIGGERS = {
+    "Hopper": [
+        "prebiotic soda", "flavors", "packaging", "carbonation", "marketing",
+        "distribution", "hopper", "ingredients", "gut health", "probiotics",
+        "retail", "shelf life", "recipe", "formulation", "brand", "launch"
+    ],
+    "Vinayak Screens": [
+        "printing", "clients", "workshops", "production", "vinayak", "nickel",
+        "cobalt", "copper", "scrap", "mesh", "screen printing", "plating",
+        "filtration", "metal", "alloy", "orders", "shipment", "factory"
+    ],
+    "To-Dos": [
+        "action items", "tasks", "I need to", "buy", "send", "fix", "call",
+        "schedule", "complete", "finish", "submit", "prepare"
+    ],
+    "Reminders": [
+        "specific times", "dates", "remind", "remember", "tomorrow",
+        "next week", "deadline", "appointment", "meeting", "alarm",
+        "due date", "follow up"
+    ],
+    "Ideas / Brainstorm": [
+        "general thoughts", "what if", "brainstorm", "concept", "idea",
+        "experiment", "explore", "pitch", "strategy", "vision"
+    ],
+}
 
 # ─── Routes ───
 
@@ -200,6 +227,10 @@ async def get_category_stats():
     ]
     results = await db.recordings.aggregate(pipeline).to_list(20)
     return [CategoryStats(category=r["_id"], count=r["count"]) for r in results]
+
+@api_router.get("/categories/triggers")
+async def get_category_triggers():
+    return CATEGORY_TRIGGERS
 
 # ─── App setup ───
 

@@ -28,7 +28,6 @@ export const CATEGORY_COLORS: Record<string, string> = {
   'Vinayak Screens': '#5E5CE6',
   'To-Dos': '#30D158',
   'Reminders': '#FF9F0A',
-  'The Vault': '#BF5AF2',
   'Ideas / Brainstorm': '#64D2FF',
 };
 
@@ -38,7 +37,6 @@ export const CATEGORIES = [
   'Vinayak Screens',
   'To-Dos',
   'Reminders',
-  'The Vault',
   'Ideas / Brainstorm',
 ];
 
