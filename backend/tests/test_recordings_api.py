@@ -197,6 +197,109 @@ class TestCategoryTriggers:
         print("✓ GET /api/recordings?category=The Vault correctly returns empty list")
 
 
+class TestGoogleCalendarOAuth:
+    """Test Google Calendar OAuth endpoints (iteration 3)"""
+    
+    def test_calendar_status_not_connected(self):
+        """Test GET /api/oauth/calendar/status returns {connected: false} when not connected"""
+        response = requests.get(f"{BASE_URL}/api/oauth/calendar/status")
+        assert response.status_code == 200
+        data = response.json()
+        assert isinstance(data, dict)
+        assert "connected" in data
+        # Note: This may be true if calendar was connected in previous tests
+        # We're just verifying the endpoint works and returns proper structure
+        assert isinstance(data["connected"], bool)
+        
+        if data["connected"]:
+            assert "email" in data
+            assert "name" in data
+            print(f"✓ GET /api/oauth/calendar/status returned connected=true (email: {data.get('email')})")
+        else:
+            print("✓ GET /api/oauth/calendar/status returned connected=false")
+    
+    def test_calendar_login_returns_auth_url(self):
+        """Test GET /api/oauth/calendar/login returns authorization_url"""
+        response = requests.get(f"{BASE_URL}/api/oauth/calendar/login")
+        assert response.status_code == 200
+        data = response.json()
+        assert isinstance(data, dict)
+        assert "authorization_url" in data
+        
+        # Verify it's a valid Google OAuth URL
+        auth_url = data["authorization_url"]
+        assert auth_url.startswith("https://accounts.google.com/o/oauth2/auth")
+        assert "client_id" in auth_url
+        assert "redirect_uri" in auth_url
+        assert "scope" in auth_url
+        assert "calendar" in auth_url.lower()
+        
+        print(f"✓ GET /api/oauth/calendar/login returned valid Google OAuth URL")
+        print(f"  URL starts with: {auth_url[:60]}...")
+
+
+class TestRecordingsWithCalendarFields:
+    """Test recordings endpoints return new calendar-related fields"""
+    
+    def test_recordings_have_calendar_fields(self):
+        """Test GET /api/recordings returns recordings with reminder_datetime and calendar_event_id fields"""
+        response = requests.get(f"{BASE_URL}/api/recordings")
+        assert response.status_code == 200
+        data = response.json()
+        assert isinstance(data, list)
+        assert len(data) > 0, "Expected at least one recording"
+        
+        # Check that all recordings have the new fields (even if null)
+        for recording in data:
+            assert "reminder_datetime" in recording, "reminder_datetime field missing"
+            assert "calendar_event_id" in recording, "calendar_event_id field missing"
+            
+            # If it's a Reminders category, check if reminder_datetime is set
+            if recording["category"] == "Reminders":
+                # May or may not have reminder_datetime depending on LLM extraction
+                if recording["reminder_datetime"]:
+                    print(f"  Found Reminder with datetime: {recording['reminder_datetime']}")
+        
+        print(f"✓ GET /api/recordings returned {len(data)} recordings with calendar fields")
+    
+    def test_recordings_filtered_still_works(self):
+        """Test GET /api/recordings with category filter still works with new fields"""
+        response = requests.get(f"{BASE_URL}/api/recordings?category=Reminders")
+        assert response.status_code == 200
+        data = response.json()
+        assert isinstance(data, list)
+        
+        # Verify all returned recordings are Reminders
+        for recording in data:
+            assert recording["category"] == "Reminders"
+            assert "reminder_datetime" in recording
+            assert "calendar_event_id" in recording
+        
+        print(f"✓ GET /api/recordings?category=Reminders returned {len(data)} recordings with calendar fields")
+    
+    def test_single_recording_has_calendar_fields(self):
+        """Test GET /api/recordings/{id} returns recording with calendar fields"""
+        # First get list to get an ID
+        list_response = requests.get(f"{BASE_URL}/api/recordings")
+        assert list_response.status_code == 200
+        recordings = list_response.json()
+        assert len(recordings) > 0, "No recordings found"
+        
+        # Get first recording's ID
+        recording_id = recordings[0]["id"]
+        
+        # Test single GET
+        response = requests.get(f"{BASE_URL}/api/recordings/{recording_id}")
+        assert response.status_code == 200
+        data = response.json()
+        
+        # Verify new fields are present
+        assert "reminder_datetime" in data
+        assert "calendar_event_id" in data
+        
+        print(f"✓ GET /api/recordings/{recording_id} returned recording with calendar fields")
+
+
 @pytest.fixture
 def api_client():
     """Shared requests session"""

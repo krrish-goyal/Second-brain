@@ -17,7 +17,7 @@ const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
 type TriggersMap = Record<string, string[]>;
 
 // Category order for display
-const CATEGORY_ORDER = ['Hopper', 'Vinayak Screens', 'To-Dos', 'Reminders', 'Ideas / Brainstorm'];
+const CATEGORY_ORDER = ['Hopper', 'Ideas / Brainstorm', 'Vinayak Screens', 'Reminders', 'To-Dos'];
 
 export default function TriggersScreen() {
   const router = useRouter();

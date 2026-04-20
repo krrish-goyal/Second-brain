@@ -1,4 +1,5 @@
-from fastapi import FastAPI, APIRouter, UploadFile, File, HTTPException, Query
+from fastapi import FastAPI, APIRouter, UploadFile, File, HTTPException, Query, Request
+from fastapi.responses import RedirectResponse
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -7,13 +8,20 @@ import logging
 import json
 import tempfile
 import uuid
+import requests as http_requests
 from pathlib import Path
 from pydantic import BaseModel, Field
 from typing import List, Optional
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
+from dateutil import parser as dateutil_parser
 
 from emergentintegrations.llm.openai import OpenAISpeechToText
 from emergentintegrations.llm.chat import LlmChat, UserMessage
+
+from google.oauth2.credentials import Credentials
+from google_auth_oauthlib.flow import Flow
+from googleapiclient.discovery import build
+from google.auth.transport.requests import Request as GoogleRequest
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -30,9 +38,13 @@ client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ['DB_NAME']]
 
 EMERGENT_LLM_KEY = os.environ['EMERGENT_LLM_KEY']
+GOOGLE_CLIENT_ID = os.environ['GOOGLE_CLIENT_ID']
+GOOGLE_CLIENT_SECRET = os.environ['GOOGLE_CLIENT_SECRET']
 
 app = FastAPI()
 api_router = APIRouter(prefix="/api")
+
+CALENDAR_SCOPES = ["https://www.googleapis.com/auth/calendar"]
 
 # ─── Models ───
 
@@ -42,6 +54,8 @@ class RecordingOut(BaseModel):
     title: str
     transcript: str
     extracted_action: Optional[str] = None
+    reminder_datetime: Optional[str] = None
+    calendar_event_id: Optional[str] = None
     duration_seconds: float = 0
     created_at: str
 
@@ -59,58 +73,21 @@ Categorize the following transcript into EXACTLY ONE of these categories, priori
 4. "Reminders" (Triggers: specific times, dates, remind, remember, tomorrow, next week, deadline, appointment, meeting, alarm, due date, follow up)
 5. "Ideas / Brainstorm" (Default for general thoughts)
 
+IMPORTANT: If the category is "Reminders", you MUST also extract the date and time from the transcript.
+- Use ISO 8601 format: "2026-04-21T14:00:00"
+- If only a day is mentioned (e.g., "Friday"), use the NEXT occurrence of that day from today's date.
+- If only a time is mentioned, use today's date with that time.
+- If no specific time, default to 09:00.
+- Today's date is: """ + datetime.now(timezone.utc).strftime("%Y-%m-%d") + """
+
 Output Schema:
 {
   "category": "String",
   "title": "String (3-5 words)",
   "extracted_action": "String (or null)",
+  "reminder_datetime": "String ISO 8601 (or null, ONLY for Reminders category)",
   "transcript": "String (the original text)"
 }"""
-
-# ─── Helper: Transcribe audio ───
-
-async def transcribe_audio(file_path: str) -> str:
-    stt = OpenAISpeechToText(api_key=EMERGENT_LLM_KEY)
-    with open(file_path, "rb") as audio_file:
-        response = await stt.transcribe(
-            file=audio_file,
-            model="whisper-1",
-            response_format="json",
-            language="en"
-        )
-    return response.text
-
-# ─── Helper: Categorize transcript ───
-
-async def categorize_transcript(transcript: str) -> dict:
-    session_id = str(uuid.uuid4())
-    chat = LlmChat(
-        api_key=EMERGENT_LLM_KEY,
-        session_id=session_id,
-        system_message=CATEGORIZER_SYSTEM_PROMPT
-    )
-    chat.with_model("openai", "gpt-4o-mini")
-
-    user_message = UserMessage(text=transcript)
-    response = await chat.send_message(user_message)
-
-    # Parse JSON from response
-    try:
-        # Try to extract JSON from the response
-        response_text = response.strip()
-        if response_text.startswith("```"):
-            lines = response_text.split("\n")
-            response_text = "\n".join(lines[1:-1])
-        result = json.loads(response_text)
-    except json.JSONDecodeError:
-        result = {
-            "category": "Ideas / Brainstorm",
-            "title": "Untitled Thought",
-            "extracted_action": None,
-            "transcript": transcript
-        }
-
-    return result
 
 # ─── Category Triggers Config ───
 
@@ -140,11 +117,241 @@ CATEGORY_TRIGGERS = {
     ],
 }
 
+# ─── Helper: Transcribe audio ───
+
+async def transcribe_audio(file_path: str) -> str:
+    stt = OpenAISpeechToText(api_key=EMERGENT_LLM_KEY)
+    with open(file_path, "rb") as audio_file:
+        response = await stt.transcribe(
+            file=audio_file,
+            model="whisper-1",
+            response_format="json",
+            language="en"
+        )
+    return response.text
+
+# ─── Helper: Categorize transcript ───
+
+async def categorize_transcript(transcript: str) -> dict:
+    session_id = str(uuid.uuid4())
+    chat = LlmChat(
+        api_key=EMERGENT_LLM_KEY,
+        session_id=session_id,
+        system_message=CATEGORIZER_SYSTEM_PROMPT
+    )
+    chat.with_model("openai", "gpt-4o-mini")
+
+    user_message = UserMessage(text=transcript)
+    response = await chat.send_message(user_message)
+
+    try:
+        response_text = response.strip()
+        if response_text.startswith("```"):
+            lines = response_text.split("\n")
+            response_text = "\n".join(lines[1:-1])
+        result = json.loads(response_text)
+    except json.JSONDecodeError:
+        result = {
+            "category": "Ideas / Brainstorm",
+            "title": "Untitled Thought",
+            "extracted_action": None,
+            "reminder_datetime": None,
+            "transcript": transcript
+        }
+
+    return result
+
+# ─── Google Calendar Helpers ───
+
+def get_google_flow(redirect_uri: str) -> Flow:
+    return Flow.from_client_config(
+        {
+            "web": {
+                "client_id": GOOGLE_CLIENT_ID,
+                "client_secret": GOOGLE_CLIENT_SECRET,
+                "auth_uri": "https://accounts.google.com/o/oauth2/auth",
+                "token_uri": "https://oauth2.googleapis.com/token",
+            }
+        },
+        scopes=CALENDAR_SCOPES,
+        redirect_uri=redirect_uri,
+    )
+
+async def get_calendar_creds():
+    """Get stored Google Calendar credentials."""
+    token_doc = await db.google_tokens.find_one({"type": "calendar"}, {"_id": 0})
+    if not token_doc:
+        return None
+
+    creds = Credentials(
+        token=token_doc.get("access_token"),
+        refresh_token=token_doc.get("refresh_token"),
+        token_uri="https://oauth2.googleapis.com/token",
+        client_id=GOOGLE_CLIENT_ID,
+        client_secret=GOOGLE_CLIENT_SECRET,
+    )
+
+    if creds.expired and creds.refresh_token:
+        try:
+            creds.refresh(GoogleRequest())
+            await db.google_tokens.update_one(
+                {"type": "calendar"},
+                {"$set": {"access_token": creds.token}},
+            )
+        except Exception as e:
+            logger.error(f"Failed to refresh token: {e}")
+            return None
+
+    return creds
+
+async def create_calendar_event(title: str, description: str, reminder_dt: str) -> Optional[str]:
+    """Create a Google Calendar event. Returns event ID or None."""
+    creds = await get_calendar_creds()
+    if not creds:
+        logger.warning("No calendar credentials, skipping event creation")
+        return None
+
+    try:
+        service = build("calendar", "v3", credentials=creds)
+
+        # Parse the reminder datetime
+        try:
+            start_dt = dateutil_parser.parse(reminder_dt)
+        except Exception:
+            start_dt = datetime.now(timezone.utc) + timedelta(hours=1)
+
+        if start_dt.tzinfo is None:
+            start_dt = start_dt.replace(tzinfo=timezone.utc)
+
+        end_dt = start_dt + timedelta(minutes=30)
+
+        event = {
+            "summary": title,
+            "description": description,
+            "start": {"dateTime": start_dt.isoformat(), "timeZone": "UTC"},
+            "end": {"dateTime": end_dt.isoformat(), "timeZone": "UTC"},
+            "reminders": {
+                "useDefault": False,
+                "overrides": [
+                    {"method": "popup", "minutes": 10},
+                ],
+            },
+        }
+
+        result = service.events().insert(calendarId="primary", body=event).execute()
+        logger.info(f"Calendar event created: {result.get('id')}")
+        return result.get("id")
+    except Exception as e:
+        logger.error(f"Failed to create calendar event: {e}")
+        return None
+
 # ─── Routes ───
 
 @api_router.get("/")
 async def root():
     return {"message": "Second Brain API"}
+
+# ─── Google Calendar OAuth Routes ───
+
+@api_router.get("/oauth/calendar/login")
+async def calendar_login(request: Request):
+    # Build redirect URI dynamically
+    base_url = str(request.base_url).rstrip("/")
+    # In production behind proxy, use the forwarded host
+    forwarded_host = request.headers.get("x-forwarded-host")
+    if forwarded_host:
+        scheme = request.headers.get("x-forwarded-proto", "https")
+        base_url = f"{scheme}://{forwarded_host}"
+
+    redirect_uri = f"{base_url}/api/oauth/calendar/callback"
+    logger.info(f"Calendar OAuth redirect_uri: {redirect_uri}")
+
+    flow = get_google_flow(redirect_uri)
+    auth_url, state = flow.authorization_url(
+        access_type="offline",
+        prompt="consent",
+    )
+
+    # Store state and redirect_uri for callback
+    await db.oauth_state.update_one(
+        {"type": "calendar"},
+        {"$set": {"state": state, "redirect_uri": redirect_uri}},
+        upsert=True,
+    )
+
+    return {"authorization_url": auth_url}
+
+@api_router.get("/oauth/calendar/callback")
+async def calendar_callback(request: Request, code: str = None, error: str = None):
+    if error:
+        logger.error(f"OAuth error: {error}")
+        return RedirectResponse("/?calendar_error=true")
+
+    if not code:
+        raise HTTPException(status_code=400, detail="No authorization code")
+
+    # Get stored redirect_uri
+    state_doc = await db.oauth_state.find_one({"type": "calendar"}, {"_id": 0})
+    redirect_uri = state_doc["redirect_uri"] if state_doc else ""
+
+    # Exchange code for tokens
+    token_resp = http_requests.post(
+        "https://oauth2.googleapis.com/token",
+        data={
+            "code": code,
+            "client_id": GOOGLE_CLIENT_ID,
+            "client_secret": GOOGLE_CLIENT_SECRET,
+            "redirect_uri": redirect_uri,
+            "grant_type": "authorization_code",
+        },
+    ).json()
+
+    if "error" in token_resp:
+        logger.error(f"Token exchange error: {token_resp}")
+        return RedirectResponse("/?calendar_error=true")
+
+    # Get user email
+    user_info = http_requests.get(
+        "https://www.googleapis.com/oauth2/v2/userinfo",
+        headers={"Authorization": f'Bearer {token_resp["access_token"]}'},
+    ).json()
+
+    # Store tokens
+    await db.google_tokens.update_one(
+        {"type": "calendar"},
+        {
+            "$set": {
+                "access_token": token_resp.get("access_token"),
+                "refresh_token": token_resp.get("refresh_token"),
+                "email": user_info.get("email"),
+                "name": user_info.get("name"),
+                "connected_at": datetime.now(timezone.utc).isoformat(),
+            }
+        },
+        upsert=True,
+    )
+
+    logger.info(f"Calendar connected for: {user_info.get('email')}")
+    return RedirectResponse("/?calendar_connected=true")
+
+@api_router.get("/oauth/calendar/status")
+async def calendar_status():
+    token_doc = await db.google_tokens.find_one({"type": "calendar"}, {"_id": 0})
+    if token_doc and token_doc.get("access_token"):
+        return {
+            "connected": True,
+            "email": token_doc.get("email"),
+            "name": token_doc.get("name"),
+            "connected_at": token_doc.get("connected_at"),
+        }
+    return {"connected": False}
+
+@api_router.delete("/oauth/calendar/disconnect")
+async def calendar_disconnect():
+    await db.google_tokens.delete_one({"type": "calendar"})
+    return {"message": "Calendar disconnected"}
+
+# ─── Recording Routes ───
 
 @api_router.post("/recordings/upload", response_model=RecordingOut)
 async def upload_recording(
@@ -153,7 +360,6 @@ async def upload_recording(
 ):
     logger.info(f"Received audio upload: {audio.filename}, size={audio.size}, content_type={audio.content_type}")
 
-    # Save uploaded audio to temp file
     suffix = ".m4a"
     if audio.filename:
         suffix = Path(audio.filename).suffix or ".m4a"
@@ -164,19 +370,27 @@ async def upload_recording(
         tmp_path = tmp.name
 
     try:
-        # Step A: Transcribe with Whisper
         logger.info("Transcribing audio with Whisper...")
         transcript = await transcribe_audio(tmp_path)
         logger.info(f"Transcript: {transcript[:100]}...")
 
-        # Step B: Categorize with LLM
         logger.info("Categorizing with GPT-4o-mini...")
         categorized = await categorize_transcript(transcript)
         logger.info(f"Categorized as: {categorized.get('category')}")
 
-        # Build recording document
         recording_id = str(uuid.uuid4())
         now = datetime.now(timezone.utc).isoformat()
+
+        calendar_event_id = None
+        reminder_dt = categorized.get("reminder_datetime")
+
+        # Auto-create calendar event for Reminders
+        if categorized.get("category") == "Reminders" and reminder_dt:
+            calendar_event_id = await create_calendar_event(
+                title=categorized.get("title", "Reminder"),
+                description=categorized.get("transcript", transcript),
+                reminder_dt=reminder_dt,
+            )
 
         doc = {
             "id": recording_id,
@@ -184,8 +398,10 @@ async def upload_recording(
             "title": categorized.get("title", "Untitled"),
             "transcript": categorized.get("transcript", transcript),
             "extracted_action": categorized.get("extracted_action"),
+            "reminder_datetime": reminder_dt,
+            "calendar_event_id": calendar_event_id,
             "duration_seconds": duration_seconds,
-            "created_at": now
+            "created_at": now,
         }
 
         await db.recordings.insert_one(doc)

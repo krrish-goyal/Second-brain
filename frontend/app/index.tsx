@@ -8,10 +8,11 @@ import {
   ScrollView,
   ActivityIndicator,
   RefreshControl,
+  Linking,
 } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Mic, Brain, Trash2, ChevronRight, Zap } from 'lucide-react-native';
+import { Mic, Trash2, ChevronRight, Zap, Calendar, CalendarCheck, Link2 } from 'lucide-react-native';
 import { COLORS, CATEGORY_COLORS, CATEGORIES, SPACING, RADIUS } from '../src/constants/theme';
 
 const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
@@ -22,8 +23,16 @@ type Recording = {
   title: string;
   transcript: string;
   extracted_action: string | null;
+  reminder_datetime: string | null;
+  calendar_event_id: string | null;
   duration_seconds: number;
   created_at: string;
+};
+
+type CalendarStatus = {
+  connected: boolean;
+  email?: string;
+  name?: string;
 };
 
 export default function Dashboard() {
@@ -33,6 +42,7 @@ export default function Dashboard() {
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [calendarStatus, setCalendarStatus] = useState<CalendarStatus>({ connected: false });
 
   const fetchRecordings = useCallback(async () => {
     try {
@@ -50,14 +60,45 @@ export default function Dashboard() {
     }
   }, [selectedCategory]);
 
+  const fetchCalendarStatus = async () => {
+    try {
+      const res = await fetch(`${BACKEND_URL}/api/oauth/calendar/status`);
+      if (res.ok) {
+        const data = await res.json();
+        setCalendarStatus(data);
+      }
+    } catch (err) {
+      console.error('Failed to fetch calendar status:', err);
+    }
+  };
+
   useEffect(() => {
     setLoading(true);
     fetchRecordings();
   }, [fetchRecordings]);
 
+  useEffect(() => {
+    fetchCalendarStatus();
+  }, []);
+
   const onRefresh = () => {
     setRefreshing(true);
     fetchRecordings();
+    fetchCalendarStatus();
+  };
+
+  const connectCalendar = async () => {
+    try {
+      const res = await fetch(`${BACKEND_URL}/api/oauth/calendar/login`);
+      if (res.ok) {
+        const data = await res.json();
+        if (data.authorization_url) {
+          Linking.openURL(data.authorization_url);
+        }
+      }
+    } catch (err) {
+      console.error('Failed to start calendar auth:', err);
+    }
   };
 
   const deleteRecording = async (id: string) => {
@@ -88,8 +129,25 @@ export default function Dashboard() {
     return `${m}:${s.toString().padStart(2, '0')}`;
   };
 
+  const formatReminderDate = (iso: string) => {
+    try {
+      const d = new Date(iso);
+      return d.toLocaleDateString('en-US', {
+        weekday: 'short',
+        month: 'short',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+      });
+    } catch {
+      return iso;
+    }
+  };
+
   const renderRecordingCard = ({ item }: { item: Recording }) => {
     const catColor = CATEGORY_COLORS[item.category] || COLORS.text.secondary;
+    const isReminder = item.category === 'Reminders';
+
     return (
       <TouchableOpacity
         testID={`recording-card-${item.id}`}
@@ -106,6 +164,21 @@ export default function Dashboard() {
         </View>
         <Text style={styles.cardTitle} numberOfLines={1}>{item.title}</Text>
         <Text style={styles.cardTranscript} numberOfLines={2}>{item.transcript}</Text>
+
+        {/* Reminder date + calendar badge */}
+        {isReminder && item.reminder_datetime && (
+          <View style={styles.reminderRow}>
+            <Calendar size={13} color="#FF9F0A" />
+            <Text style={styles.reminderDateText}>{formatReminderDate(item.reminder_datetime)}</Text>
+            {item.calendar_event_id && (
+              <View style={styles.calendarBadge}>
+                <CalendarCheck size={11} color="#30D158" />
+                <Text style={styles.calendarBadgeText}>In Calendar</Text>
+              </View>
+            )}
+          </View>
+        )}
+
         {item.extracted_action && (
           <View style={styles.actionBadge}>
             <Text style={styles.actionText}>{item.extracted_action}</Text>
@@ -138,15 +211,38 @@ export default function Dashboard() {
             {recordings.length} thought{recordings.length !== 1 ? 's' : ''} captured
           </Text>
         </View>
-        <TouchableOpacity
-          testID="triggers-btn"
-          onPress={() => router.push('/triggers')}
-          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-          style={styles.triggersBtn}
-        >
-          <Zap size={18} color={COLORS.brand.highlight} />
-          <Text style={styles.triggersBtnText}>Triggers</Text>
-        </TouchableOpacity>
+        <View style={styles.headerActions}>
+          <TouchableOpacity
+            testID="triggers-btn"
+            onPress={() => router.push('/triggers')}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            style={styles.triggersBtn}
+          >
+            <Zap size={16} color={COLORS.brand.highlight} />
+          </TouchableOpacity>
+          <TouchableOpacity
+            testID="calendar-btn"
+            onPress={calendarStatus.connected ? () => {} : connectCalendar}
+            style={[
+              styles.calendarBtn,
+              calendarStatus.connected && styles.calendarBtnConnected,
+            ]}
+          >
+            {calendarStatus.connected ? (
+              <>
+                <CalendarCheck size={16} color="#30D158" />
+                <Text style={styles.calendarBtnTextConnected}>
+                  {calendarStatus.email?.split('@')[0] || 'Connected'}
+                </Text>
+              </>
+            ) : (
+              <>
+                <Link2 size={16} color={COLORS.text.secondary} />
+                <Text style={styles.calendarBtnText}>Link Calendar</Text>
+              </>
+            )}
+          </TouchableOpacity>
+        </View>
       </View>
 
       {/* Category Pills */}
@@ -228,7 +324,7 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     paddingHorizontal: SPACING.lg,
     paddingTop: SPACING.md,
     paddingBottom: SPACING.sm,
@@ -244,21 +340,46 @@ const styles = StyleSheet.create({
     color: COLORS.text.secondary,
     marginTop: 2,
   },
-  triggersBtn: {
+  headerActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: SPACING.sm,
+    marginTop: 6,
+  },
+  triggersBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     backgroundColor: COLORS.bg.floating,
-    paddingHorizontal: SPACING.md,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: COLORS.border.subtle,
+  },
+  calendarBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: COLORS.bg.floating,
+    paddingHorizontal: SPACING.md - 2,
     paddingVertical: SPACING.sm,
     borderRadius: RADIUS.full,
     borderWidth: 1,
     borderColor: COLORS.border.subtle,
   },
-  triggersBtnText: {
-    fontSize: 13,
+  calendarBtnConnected: {
+    borderColor: '#30D15830',
+    backgroundColor: '#30D15810',
+  },
+  calendarBtnText: {
+    fontSize: 12,
     fontWeight: '600',
-    color: COLORS.brand.highlight,
+    color: COLORS.text.secondary,
+  },
+  calendarBtnTextConnected: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#30D158',
   },
   pillsScroll: {
     maxHeight: 52,
@@ -346,6 +467,33 @@ const styles = StyleSheet.create({
     color: COLORS.text.secondary,
     lineHeight: 20,
     marginBottom: SPACING.sm,
+  },
+  reminderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: SPACING.sm,
+    paddingVertical: SPACING.xs,
+  },
+  reminderDateText: {
+    fontSize: 13,
+    color: '#FF9F0A',
+    fontWeight: '500',
+  },
+  calendarBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: '#30D15815',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: RADIUS.full,
+    marginLeft: 6,
+  },
+  calendarBadgeText: {
+    fontSize: 11,
+    color: '#30D158',
+    fontWeight: '600',
   },
   actionBadge: {
     backgroundColor: '#1A2E1A',

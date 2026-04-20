@@ -34,10 +34,10 @@ export const CATEGORY_COLORS: Record<string, string> = {
 export const CATEGORIES = [
   'All',
   'Hopper',
-  'Vinayak Screens',
-  'To-Dos',
-  'Reminders',
   'Ideas / Brainstorm',
+  'Vinayak Screens',
+  'Reminders',
+  'To-Dos',
 ];
 
 export const SPACING = {

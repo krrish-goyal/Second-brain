@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, Trash2, Clock, Tag } from 'lucide-react-native';
+import { ArrowLeft, Trash2, Clock, Tag, Calendar, CalendarCheck } from 'lucide-react-native';
 import { COLORS, CATEGORY_COLORS, SPACING, RADIUS } from '../../src/constants/theme';
 
 const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
@@ -21,6 +21,8 @@ type Recording = {
   title: string;
   transcript: string;
   extracted_action: string | null;
+  reminder_datetime: string | null;
+  calendar_event_id: string | null;
   duration_seconds: number;
   created_at: string;
 };
@@ -156,6 +158,36 @@ export default function RecordingDetail() {
           <Text style={styles.metaText}>{formatDuration(recording.duration_seconds)}</Text>
         </View>
 
+        {/* Reminder info */}
+        {recording.category === 'Reminders' && recording.reminder_datetime && (
+          <View style={styles.section}>
+            <Text style={styles.sectionLabel}>REMINDER</Text>
+            <View style={styles.reminderBox}>
+              <Calendar size={18} color="#FF9F0A" />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.reminderDateText}>
+                  {new Date(recording.reminder_datetime).toLocaleDateString('en-US', {
+                    weekday: 'long',
+                    year: 'numeric',
+                    month: 'long',
+                    day: 'numeric',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}
+                </Text>
+                {recording.calendar_event_id ? (
+                  <View style={styles.calendarLinked}>
+                    <CalendarCheck size={13} color="#30D158" />
+                    <Text style={styles.calendarLinkedText}>Added to Google Calendar</Text>
+                  </View>
+                ) : (
+                  <Text style={styles.calendarNotLinked}>Calendar not connected</Text>
+                )}
+              </View>
+            </View>
+          </View>
+        )}
+
         {/* Transcript */}
         <View style={styles.section}>
           <Text style={styles.sectionLabel}>TRANSCRIPT</Text>
@@ -289,5 +321,37 @@ const styles = StyleSheet.create({
     color: '#30D158',
     lineHeight: 22,
     flex: 1,
+  },
+  reminderBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: SPACING.md,
+    backgroundColor: '#FF9F0A10',
+    borderRadius: RADIUS.lg,
+    padding: SPACING.lg,
+    borderWidth: 1,
+    borderColor: '#FF9F0A20',
+  },
+  reminderDateText: {
+    fontSize: 16,
+    color: '#FF9F0A',
+    fontWeight: '600',
+    lineHeight: 22,
+  },
+  calendarLinked: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    marginTop: 6,
+  },
+  calendarLinkedText: {
+    fontSize: 13,
+    color: '#30D158',
+    fontWeight: '500',
+  },
+  calendarNotLinked: {
+    fontSize: 13,
+    color: COLORS.text.tertiary,
+    marginTop: 6,
   },
 });
