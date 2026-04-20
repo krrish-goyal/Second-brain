@@ -24,12 +24,11 @@ A "second brain" voice-recording app designed for speed. Record a thought, and t
 ### 3. Categories
 | Category | Color | Triggers |
 |---|---|---|
-| Hopper | #8E8E93 | prebiotic soda, flavors, packaging, R&D |
-| Vinayak Screens | #5E5CE6 | printing, clients, workshops, production |
-| To-Dos | #30D158 | action items, tasks, "I need to" |
-| Reminders | #FF9F0A | specific times, dates |
-| The Vault | #BF5AF2 | reference info, addresses, hex codes |
-| Ideas / Brainstorm | #64D2FF | general thoughts (default) |
+| Hopper | #8E8E93 | prebiotic soda, flavors, packaging, carbonation, marketing, distribution, hopper, ingredients, gut health, probiotics, retail, shelf life, recipe, formulation, brand, launch |
+| Vinayak Screens | #5E5CE6 | printing, clients, workshops, production, vinayak, nickel, cobalt, copper, scrap, mesh, screen printing, plating, filtration, metal, alloy, orders, shipment, factory |
+| To-Dos | #30D158 | action items, tasks, "I need to", buy, send, fix, call, schedule, complete, finish, submit, prepare |
+| Reminders | #FF9F0A | specific times, dates, remind, remember, tomorrow, next week, deadline, appointment, meeting, alarm, due date, follow up |
+| Ideas / Brainstorm | #64D2FF | general thoughts, what if, brainstorm, concept, idea, experiment, explore, pitch, strategy, vision |
 
 ### 4. Dashboard
 - Categorized list of past recordings
@@ -79,6 +78,9 @@ A "second brain" voice-recording app designed for speed. Record a thought, and t
 - [x] Delete functionality
 - [x] AI transcription pipeline (Whisper + GPT-4o-mini)
 - [x] Seed data for demo
+- [x] Triggers Quick List screen (view all category triggers)
+- [x] Removed "The Vault" category (user request)
+- [x] Enriched triggers for all categories
 
 ## Business Enhancement
 - **Subscription model**: Offer premium categories or export-to-Notion/Google Docs integration for power users who want to sync their "second brain" across tools.
