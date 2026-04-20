@@ -74,10 +74,11 @@ Categorize the following transcript into EXACTLY ONE of these categories, priori
 5. "Ideas / Brainstorm" (Default for general thoughts)
 
 IMPORTANT: If the category is "Reminders", you MUST also extract the date and time from the transcript.
-- Use ISO 8601 format: "2026-04-21T14:00:00"
+- Use ISO 8601 format: "2026-04-21T14:00:00+05:30"
+- ALWAYS use Indian Standard Time (IST, UTC+05:30) since the user is in India.
 - If only a day is mentioned (e.g., "Friday"), use the NEXT occurrence of that day from today's date.
 - If only a time is mentioned, use today's date with that time.
-- If no specific time, default to 09:00.
+- If no specific time, default to 09:00 IST.
 - Today's date is: """ + datetime.now(timezone.utc).strftime("%Y-%m-%d") + """
 
 Output Schema:
@@ -228,8 +229,8 @@ async def create_calendar_event(title: str, description: str, reminder_dt: str) 
         event = {
             "summary": title,
             "description": description,
-            "start": {"dateTime": start_dt.isoformat(), "timeZone": "UTC"},
-            "end": {"dateTime": end_dt.isoformat(), "timeZone": "UTC"},
+            "start": {"dateTime": start_dt.isoformat(), "timeZone": "Asia/Kolkata"},
+            "end": {"dateTime": end_dt.isoformat(), "timeZone": "Asia/Kolkata"},
             "reminders": {
                 "useDefault": False,
                 "overrides": [
