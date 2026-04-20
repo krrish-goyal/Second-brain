@@ -48,6 +48,10 @@ CALENDAR_SCOPES = ["https://www.googleapis.com/auth/calendar"]
 
 # ─── Models ───
 
+class LinkItem(BaseModel):
+    label: str
+    url: str
+
 class RecordingOut(BaseModel):
     id: str
     category: str
@@ -56,8 +60,15 @@ class RecordingOut(BaseModel):
     extracted_action: Optional[str] = None
     reminder_datetime: Optional[str] = None
     calendar_event_id: Optional[str] = None
+    links: List[LinkItem] = []
     duration_seconds: float = 0
     created_at: str
+
+class RecordingUpdate(BaseModel):
+    title: Optional[str] = None
+    transcript: Optional[str] = None
+    extracted_action: Optional[str] = None
+    links: Optional[List[LinkItem]] = None
 
 class CategoryStats(BaseModel):
     category: str
@@ -459,6 +470,28 @@ async def delete_recording(recording_id: str):
     if result.deleted_count == 0:
         raise HTTPException(status_code=404, detail="Recording not found")
     return {"message": "Recording deleted"}
+
+@api_router.put("/recordings/{recording_id}", response_model=RecordingOut)
+async def update_recording(recording_id: str, update: RecordingUpdate):
+    doc = await db.recordings.find_one({"id": recording_id})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Recording not found")
+
+    update_fields = {}
+    if update.title is not None:
+        update_fields["title"] = update.title
+    if update.transcript is not None:
+        update_fields["transcript"] = update.transcript
+    if update.extracted_action is not None:
+        update_fields["extracted_action"] = update.extracted_action
+    if update.links is not None:
+        update_fields["links"] = [link.model_dump() for link in update.links]
+
+    if update_fields:
+        await db.recordings.update_one({"id": recording_id}, {"$set": update_fields})
+
+    updated = await db.recordings.find_one({"id": recording_id}, {"_id": 0})
+    return RecordingOut(**updated)
 
 @api_router.get("/categories/stats", response_model=List[CategoryStats])
 async def get_category_stats():
