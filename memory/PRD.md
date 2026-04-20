@@ -53,11 +53,16 @@ A "second brain" voice-recording app designed for speed. Record a thought, and t
 | Method | Path | Description |
 |---|---|---|
 | GET | /api/ | Health check |
-| POST | /api/recordings/upload | Upload audio → transcribe → categorize → save |
+| POST | /api/recordings/upload | Upload audio → transcribe → categorize → save (+ auto-create calendar event for Reminders) |
 | GET | /api/recordings | List all recordings (optional ?category= filter) |
 | GET | /api/recordings/{id} | Get single recording |
 | DELETE | /api/recordings/{id} | Delete recording |
 | GET | /api/categories/stats | Category counts |
+| GET | /api/categories/triggers | Category trigger keywords |
+| GET | /api/oauth/calendar/login | Start Google Calendar OAuth flow |
+| GET | /api/oauth/calendar/callback | Handle OAuth callback |
+| GET | /api/oauth/calendar/status | Check calendar connection status |
+| DELETE | /api/oauth/calendar/disconnect | Disconnect Google Calendar |
 
 ## Design System
 - **Theme**: Deep Obsidian (Dark Mode Only)
@@ -81,6 +86,11 @@ A "second brain" voice-recording app designed for speed. Record a thought, and t
 - [x] Triggers Quick List screen (view all category triggers)
 - [x] Removed "The Vault" category (user request)
 - [x] Enriched triggers for all categories
+- [x] Google Calendar OAuth integration
+- [x] Auto-create calendar events for Reminders (with parsed date/time)
+- [x] "Link Calendar" button on dashboard
+- [x] "In Calendar" badge on reminder cards
+- [x] Tab order: All, Hopper, Ideas/Brainstorm, Vinayak Screens, Reminders, To-Dos
 
 ## Business Enhancement
 - **Subscription model**: Offer premium categories or export-to-Notion/Google Docs integration for power users who want to sync their "second brain" across tools.
