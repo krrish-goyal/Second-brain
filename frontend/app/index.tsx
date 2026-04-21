@@ -1,38 +1,18 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
-  View,
-  Text,
-  StyleSheet,
-  TouchableOpacity,
-  FlatList,
-  ScrollView,
-  ActivityIndicator,
-  RefreshControl,
-  Linking,
+  View, Text, StyleSheet, TouchableOpacity, FlatList,
+  ScrollView, ActivityIndicator, RefreshControl, Linking,
 } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useRouter, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Mic, Trash2, ChevronRight, Zap, Calendar, CalendarCheck, Link2 } from 'lucide-react-native';
 import { COLORS, SPACING, RADIUS } from '../src/constants/theme';
+import {
+  getAllRecordings, deleteRecording as dbDelete, getAllCategories,
+  parseTriggers, parseLinks, type Recording, type CategoryDef,
+} from '../src/services/database';
 
 const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
-
-type Recording = {
-  id: string;
-  category: string;
-  title: string;
-  transcript: string;
-  extracted_action: string | null;
-  reminder_datetime: string | null;
-  calendar_event_id: string | null;
-  links: { label: string; url: string }[];
-  duration_seconds: number;
-  created_at: string;
-};
-
-type CategoryDef = { name: string; color: string; triggers: string[]; order: number };
-
-type CalendarStatus = { connected: boolean; email?: string };
 
 export default function Dashboard() {
   const router = useRouter();
@@ -42,37 +22,36 @@ export default function Dashboard() {
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [calendarStatus, setCalendarStatus] = useState<CalendarStatus>({ connected: false });
+  const [calendarConnected, setCalendarConnected] = useState(false);
+  const [calendarEmail, setCalendarEmail] = useState('');
 
   const catColorMap: Record<string, string> = {};
   categories.forEach(c => { catColorMap[c.name] = c.color; });
 
-  const fetchCategories = async () => {
+  const loadData = useCallback(async () => {
     try {
-      const res = await fetch(`${BACKEND_URL}/api/categories/triggers`);
-      if (res.ok) setCategories(await res.json());
-    } catch {}
-  };
-
-  const fetchRecordings = useCallback(async () => {
-    try {
-      const q = selectedCategory !== 'All' ? `?category=${encodeURIComponent(selectedCategory)}` : '';
-      const res = await fetch(`${BACKEND_URL}/api/recordings${q}`);
-      if (res.ok) setRecordings(await res.json());
-    } catch {} finally { setLoading(false); setRefreshing(false); }
+      const cats = await getAllCategories();
+      setCategories(cats);
+      const cat = selectedCategory !== 'All' ? selectedCategory : undefined;
+      const recs = await getAllRecordings(cat);
+      setRecordings(recs);
+    } catch (e) { console.error('[Dashboard] loadData failed:', e); }
+    finally { setLoading(false); setRefreshing(false); }
   }, [selectedCategory]);
 
-  const fetchCalendarStatus = async () => {
+  const checkCalendar = async () => {
     try {
       const res = await fetch(`${BACKEND_URL}/api/oauth/calendar/status`);
-      if (res.ok) setCalendarStatus(await res.json());
+      if (res.ok) { const d = await res.json(); setCalendarConnected(d.connected); setCalendarEmail(d.email || ''); }
     } catch {}
   };
 
-  useEffect(() => { fetchCategories(); fetchCalendarStatus(); }, []);
-  useEffect(() => { setLoading(true); fetchRecordings(); }, [fetchRecordings]);
+  useEffect(() => { setLoading(true); loadData(); }, [loadData]);
+  useEffect(() => { checkCalendar(); }, []);
+  // Reload whenever the dashboard regains focus (e.g. returning from /record)
+  useFocusEffect(useCallback(() => { loadData(); checkCalendar(); }, [loadData]));
 
-  const onRefresh = () => { setRefreshing(true); fetchRecordings(); fetchCalendarStatus(); fetchCategories(); };
+  const onRefresh = () => { setRefreshing(true); loadData(); checkCalendar(); };
 
   const connectCalendar = async () => {
     try {
@@ -81,25 +60,19 @@ export default function Dashboard() {
     } catch {}
   };
 
-  const deleteRecording = async (id: string) => {
-    try {
-      await fetch(`${BACKEND_URL}/api/recordings/${id}`, { method: 'DELETE' });
-      setRecordings(prev => prev.filter(r => r.id !== id));
-    } catch {}
+  const removeRecording = async (id: string) => {
+    await dbDelete(id);
+    setRecordings(prev => prev.filter(r => r.id !== id));
   };
 
   const formatTime = (iso: string) => {
     const d = new Date(iso); const now = new Date();
     const mins = Math.floor((now.getTime() - d.getTime()) / 60000);
-    if (mins < 1) return 'Just now';
-    if (mins < 60) return `${mins}m ago`;
-    const hrs = Math.floor(mins / 60);
-    if (hrs < 24) return `${hrs}h ago`;
+    if (mins < 1) return 'Just now'; if (mins < 60) return `${mins}m ago`;
+    const hrs = Math.floor(mins / 60); if (hrs < 24) return `${hrs}h ago`;
     return `${Math.floor(hrs / 24)}d ago`;
   };
-
   const formatDuration = (s: number) => `${Math.floor(s / 60)}:${Math.floor(s % 60).toString().padStart(2, '0')}`;
-
   const formatReminderDate = (iso: string) => {
     try { return new Date(iso).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); }
     catch { return iso; }
@@ -132,7 +105,7 @@ export default function Dashboard() {
         <View style={styles.cardFooter}>
           <Text style={styles.durationText}>{formatDuration(item.duration_seconds)}</Text>
           <View style={styles.cardActions}>
-            <TouchableOpacity testID={`delete-recording-${item.id}`} onPress={() => deleteRecording(item.id)} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
+            <TouchableOpacity testID={`delete-recording-${item.id}`} onPress={() => removeRecording(item.id)} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
               <Trash2 size={18} color={COLORS.text.tertiary} />
             </TouchableOpacity>
             <ChevronRight size={18} color={COLORS.text.tertiary} style={{ marginLeft: 12 }} />
@@ -153,12 +126,12 @@ export default function Dashboard() {
           <TouchableOpacity testID="triggers-btn" onPress={() => router.push('/triggers')} style={styles.triggersBtn}>
             <Zap size={16} color={COLORS.brand.highlight} />
           </TouchableOpacity>
-          <TouchableOpacity testID="calendar-btn" onPress={calendarStatus.connected ? () => {} : connectCalendar}
-            style={[styles.calendarBtn, calendarStatus.connected && styles.calendarBtnConnected]}>
-            {calendarStatus.connected ? (
-              <><CalendarCheck size={16} color="#30D158" /><Text style={styles.calendarBtnTextConnected}>{calendarStatus.email?.split('@')[0] || 'Connected'}</Text></>
+          <TouchableOpacity testID="calendar-btn" onPress={calendarConnected ? () => {} : connectCalendar}
+            style={[styles.calendarBtn, calendarConnected && styles.calendarBtnConnected]}>
+            {calendarConnected ? (
+              <><CalendarCheck size={16} color="#30D158" /><Text style={styles.calendarBtnTextConnected}>{calendarEmail?.split('@')[0] || 'OK'}</Text></>
             ) : (
-              <><Link2 size={16} color={COLORS.text.secondary} /><Text style={styles.calendarBtnText}>Link Calendar</Text></>
+              <><Link2 size={16} color={COLORS.text.secondary} /><Text style={styles.calendarBtnText}>Calendar</Text></>
             )}
           </TouchableOpacity>
         </View>
@@ -167,20 +140,18 @@ export default function Dashboard() {
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.pillsContainer} style={styles.pillsScroll}>
         {pillCategories.map(cat => {
           const isSelected = cat === selectedCategory;
-          const catColor = cat === 'All' ? COLORS.brand.primary : (catColorMap[cat] || COLORS.text.secondary);
+          const c = cat === 'All' ? COLORS.brand.primary : (catColorMap[cat] || COLORS.text.secondary);
           return (
             <TouchableOpacity key={cat} testID={`category-pill-${cat.toLowerCase().replace(/\s|\//g, '-')}`}
-              style={[styles.pill, isSelected && { backgroundColor: catColor, borderColor: catColor }]}
-              activeOpacity={0.7} onPress={() => setSelectedCategory(cat)}>
+              style={[styles.pill, isSelected && { backgroundColor: c, borderColor: c }]} activeOpacity={0.7} onPress={() => setSelectedCategory(cat)}>
               <Text style={[styles.pillText, isSelected && { color: cat === 'All' ? '#000' : '#FFF' }]}>{cat}</Text>
             </TouchableOpacity>
           );
         })}
       </ScrollView>
 
-      {loading ? (
-        <View style={styles.centered}><ActivityIndicator size="large" color={COLORS.brand.processing} /></View>
-      ) : recordings.length === 0 ? (
+      {loading ? <View style={styles.centered}><ActivityIndicator size="large" color={COLORS.brand.processing} /></View>
+      : recordings.length === 0 ? (
         <View style={styles.centered}>
           <Mic size={48} color={COLORS.text.tertiary} />
           <Text style={styles.emptyTitle}>No thoughts yet</Text>
@@ -212,7 +183,7 @@ const styles = StyleSheet.create({
   calendarBtnTextConnected: { fontSize: 12, fontWeight: '600', color: '#30D158' },
   pillsScroll: { maxHeight: 52, marginTop: SPACING.sm },
   pillsContainer: { paddingHorizontal: SPACING.lg, gap: SPACING.sm, alignItems: 'center' },
-  pill: { paddingHorizontal: SPACING.md, paddingVertical: SPACING.sm, borderRadius: RADIUS.full, borderWidth: 1, borderColor: COLORS.border.subtle, backgroundColor: 'transparent' },
+  pill: { paddingHorizontal: SPACING.md, paddingVertical: SPACING.sm, borderRadius: RADIUS.full, borderWidth: 1, borderColor: COLORS.border.subtle },
   pillText: { fontSize: 13, fontWeight: '600', color: COLORS.text.secondary, letterSpacing: 0.3 },
   centered: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: SPACING.md },
   emptyTitle: { fontSize: 20, fontWeight: '600', color: COLORS.text.primary },

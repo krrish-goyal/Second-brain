@@ -11,6 +11,11 @@ config.cacheStores = [
   new FileStore({ root: path.join(root, 'cache') }),
 ];
 
+// Allow resolving .wasm assets (required by expo-sqlite web backend)
+if (!config.resolver.assetExts.includes('wasm')) {
+  config.resolver.assetExts = [...config.resolver.assetExts, 'wasm'];
+}
+
 
 // // Exclude unnecessary directories from file watching
 // config.watchFolders = [__dirname];

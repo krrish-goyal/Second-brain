@@ -101,3 +101,50 @@
 #====================================================================================================
 # Testing Data - Main Agent and testing sub agent both should log testing data below this section
 #====================================================================================================
+
+user_problem_statement: "Make the Second Brain voice-recording app 100% free and work offline (no OpenAI/cloud). Personal Android-only project for Pixel 8."
+
+frontend:
+  - task: "Offline SQLite + local categorizer refactor"
+    implemented: true
+    working: true
+    file: "frontend/src/services/database.ts, frontend/src/services/categorizer.ts, frontend/app/index.tsx, frontend/app/record.tsx, frontend/app/recording/[id].tsx, frontend/app/triggers.tsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: false
+        agent: "main"
+        comment: "Previous agent swapped backend for local SQLite + heuristic categorizer but broke compilation: wrong import for expo-speech-recognition (used .default instead of ExpoSpeechRecognitionModule), race-condition in getDatabase() causing wa-sqlite xLock + 'no such table: categories', and dashboard didn't refresh on focus."
+      - working: true
+        agent: "main"
+        comment: "Fixed (1) record.tsx to use ExpoSpeechRecognitionModule + useSpeechRecognitionEvent hook per the package's public API, (2) getDatabase() now uses a promise-cache to serialize init and avoid worker races, (3) dashboard uses useFocusEffect to reload on return from /record, (4) metro.config.js adds 'wasm' to assetExts so expo-sqlite web worker resolves, (5) gracefully falls back to manual text entry when native speech module is absent (e.g. Expo Go / web). Verified end-to-end via screenshots: insert a thought → auto-categorized → appears on dashboard with action item extracted. Triggers/Categories screen CRUD works. On the actual Android dev build (EAS) expo-speech-recognition will provide on-device voice capture automatically."
+
+  - task: "Google Calendar OAuth (kept as optional connector)"
+    implemented: true
+    working: "NA"
+    file: "backend/server.py, frontend/app/index.tsx"
+    stuck_count: 0
+    priority: "medium"
+    needs_retesting: false
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Kept the existing FastAPI OAuth endpoints. The app is now offline-first; Calendar sync is optional. Pre-existing backend issue TypeError in update_category (NoneType) NOT touched; not used by the new offline flow. Will clean up backend on user's request."
+
+metadata:
+  created_by: "main_agent"
+  version: "1.1"
+  test_sequence: 0
+  run_ui: false
+
+test_plan:
+  current_focus:
+    - "Offline SQLite + local categorizer refactor"
+  stuck_tasks: []
+  test_all: false
+  test_priority: "high_first"
+
+agent_communication:
+  - agent: "main"
+    message: "Offline refactor is now stable on the web preview. Verified via screenshots that save→categorize→dashboard refresh works. Awaiting user direction on: (a) EAS dev-build instructions for real on-device voice on Pixel 8, (b) Google Calendar — keep/drop/port to expo-auth-session, (c) backend cleanup of obsolete MongoDB/OpenAI endpoints, (d) native Android lock-screen/Quick-Tap/Foreground Service from the original brief."
