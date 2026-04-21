@@ -18,11 +18,12 @@ import {
   ArrowLeft, Trash2, Clock, Tag, Calendar, CalendarCheck,
   Pencil, Check, X, Plus, ExternalLink, Link2, Minus,
 } from 'lucide-react-native';
-import { COLORS, CATEGORY_COLORS, SPACING, RADIUS } from '../../src/constants/theme';
+import { COLORS, SPACING, RADIUS } from '../../src/constants/theme';
 
 const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
 
 type LinkItem = { label: string; url: string };
+type CategoryDef = { name: string; color: string; triggers: string[]; order: number };
 
 type Recording = {
   id: string;
@@ -45,33 +46,39 @@ export default function RecordingDetail() {
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [categories, setCategories] = useState<CategoryDef[]>([]);
 
   // Edit state
   const [editTitle, setEditTitle] = useState('');
   const [editTranscript, setEditTranscript] = useState('');
   const [editAction, setEditAction] = useState('');
   const [editLinks, setEditLinks] = useState<LinkItem[]>([]);
+  const [editCategory, setEditCategory] = useState('');
   const [newLinkLabel, setNewLinkLabel] = useState('');
   const [newLinkUrl, setNewLinkUrl] = useState('');
   const [showAddLink, setShowAddLink] = useState(false);
 
   useEffect(() => {
     fetchRecording();
+    fetchCategories();
   }, [id]);
 
   const fetchRecording = async () => {
     try {
       const res = await fetch(`${BACKEND_URL}/api/recordings/${id}`);
-      if (res.ok) {
-        const data = await res.json();
-        setRecording(data);
-      }
-    } catch (err) {
-      console.error('Failed to fetch recording:', err);
-    } finally {
-      setLoading(false);
-    }
+      if (res.ok) setRecording(await res.json());
+    } catch {} finally { setLoading(false); }
   };
+
+  const fetchCategories = async () => {
+    try {
+      const res = await fetch(`${BACKEND_URL}/api/categories/triggers`);
+      if (res.ok) setCategories(await res.json());
+    } catch {}
+  };
+
+  const catColorMap: Record<string, string> = {};
+  categories.forEach(c => { catColorMap[c.name] = c.color; });
 
   const startEditing = () => {
     if (!recording) return;
@@ -79,6 +86,7 @@ export default function RecordingDetail() {
     setEditTranscript(recording.transcript);
     setEditAction(recording.extracted_action || '');
     setEditLinks(recording.links || []);
+    setEditCategory(recording.category);
     setShowAddLink(false);
     setNewLinkLabel('');
     setNewLinkUrl('');
@@ -102,6 +110,7 @@ export default function RecordingDetail() {
           transcript: editTranscript.trim(),
           extracted_action: editAction.trim() || null,
           links: editLinks,
+          category: editCategory,
         }),
       });
       if (res.ok) {
@@ -190,7 +199,7 @@ export default function RecordingDetail() {
     );
   }
 
-  const catColor = CATEGORY_COLORS[recording.category] || COLORS.text.secondary;
+  const catColor = catColorMap[recording.category] || COLORS.text.secondary;
   const links = editing ? editLinks : (recording.links || []);
 
   return (
@@ -253,11 +262,33 @@ export default function RecordingDetail() {
         </View>
 
         <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-          {/* Category badge */}
-          <View style={[styles.categoryBadge, { backgroundColor: catColor + '20', borderColor: catColor + '40' }]}>
-            <Tag size={14} color={catColor} />
-            <Text style={[styles.categoryText, { color: catColor }]}>{recording.category}</Text>
-          </View>
+          {/* Category badge / picker */}
+          {editing ? (
+            <View style={styles.catPickerSection}>
+              <Text style={styles.catPickerLabel}>CATEGORY</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.catPickerRow}>
+                {categories.map(cat => {
+                  const isSelected = editCategory === cat.name;
+                  return (
+                    <TouchableOpacity
+                      key={cat.name}
+                      testID={`pick-cat-${cat.name.toLowerCase().replace(/\s|\//g, '-')}`}
+                      onPress={() => setEditCategory(cat.name)}
+                      style={[styles.catPickerPill, isSelected && { backgroundColor: cat.color, borderColor: cat.color }]}
+                    >
+                      <View style={[styles.catPickerDot, { backgroundColor: cat.color }]} />
+                      <Text style={[styles.catPickerText, isSelected && { color: '#FFF' }]}>{cat.name}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+            </View>
+          ) : (
+            <View style={[styles.categoryBadge, { backgroundColor: catColor + '20', borderColor: catColor + '40' }]}>
+              <Tag size={14} color={catColor} />
+              <Text style={[styles.categoryText, { color: catColor }]}>{recording.category}</Text>
+            </View>
+          )}
 
           {/* Title */}
           {editing ? (
@@ -471,6 +502,16 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.full, borderWidth: 1, alignSelf: 'flex-start', marginBottom: SPACING.md,
   },
   categoryText: { fontSize: 13, fontWeight: '600', letterSpacing: 0.5 },
+  catPickerSection: { marginBottom: SPACING.md },
+  catPickerLabel: { fontSize: 12, fontWeight: '700', color: COLORS.text.tertiary, letterSpacing: 1.5, marginBottom: SPACING.sm },
+  catPickerRow: { gap: SPACING.sm },
+  catPickerPill: {
+    flexDirection: 'row', alignItems: 'center', gap: 6,
+    paddingHorizontal: SPACING.md, paddingVertical: SPACING.sm + 2,
+    borderRadius: RADIUS.full, borderWidth: 1, borderColor: COLORS.border.subtle,
+  },
+  catPickerDot: { width: 8, height: 8, borderRadius: 4 },
+  catPickerText: { fontSize: 13, fontWeight: '600', color: COLORS.text.secondary },
   title: {
     fontSize: 28, fontWeight: '700', color: COLORS.text.accent,
     letterSpacing: -0.5, marginBottom: SPACING.md,

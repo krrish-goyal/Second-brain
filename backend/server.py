@@ -69,20 +69,80 @@ class RecordingUpdate(BaseModel):
     transcript: Optional[str] = None
     extracted_action: Optional[str] = None
     links: Optional[List[LinkItem]] = None
+    category: Optional[str] = None
 
 class CategoryStats(BaseModel):
     category: str
     count: int
 
+class CategoryItem(BaseModel):
+    name: str
+    color: str
+    triggers: List[str]
+    order: int = 0
+
+class CategoryCreate(BaseModel):
+    name: str
+    color: str = "#888888"
+    triggers: List[str] = []
+
+class CategoryUpdate(BaseModel):
+    name: Optional[str] = None
+    color: Optional[str] = None
+    triggers: Optional[List[str]] = None
+    order: Optional[int] = None
+
 # ─── LLM System Prompt ───
 
-CATEGORIZER_SYSTEM_PROMPT = """You are a backend routing engine. Output ONLY a valid JSON object. No markdown, no explanations.
+# ─── Default Categories (seeded to DB on startup) ───
+
+DEFAULT_CATEGORIES = [
+    {"name": "Hopper", "color": "#8E8E93", "order": 0, "triggers": [
+        "prebiotic soda", "flavors", "packaging", "carbonation", "marketing",
+        "distribution", "hopper", "ingredients", "gut health", "probiotics",
+        "retail", "shelf life", "recipe", "formulation", "brand", "launch"
+    ]},
+    {"name": "Vinayak Screens", "color": "#5E5CE6", "order": 1, "triggers": [
+        "printing", "clients", "workshops", "production", "vinayak", "nickel",
+        "cobalt", "copper", "scrap", "mesh", "screen printing", "plating",
+        "filtration", "metal", "alloy", "orders", "shipment", "factory"
+    ]},
+    {"name": "To-Dos", "color": "#30D158", "order": 2, "triggers": [
+        "action items", "tasks", "I need to", "buy", "send", "fix", "call",
+        "schedule", "complete", "finish", "submit", "prepare"
+    ]},
+    {"name": "Reminders", "color": "#FF9F0A", "order": 3, "triggers": [
+        "specific times", "dates", "remind", "remember", "tomorrow",
+        "next week", "deadline", "appointment", "meeting", "alarm",
+        "due date", "follow up"
+    ]},
+    {"name": "Ideas / Brainstorm", "color": "#64D2FF", "order": 4, "triggers": [
+        "general thoughts", "what if", "brainstorm", "concept", "idea",
+        "experiment", "explore", "pitch", "strategy", "vision"
+    ]},
+]
+
+# ─── Helper: Get categories from DB ───
+
+async def get_categories_from_db() -> list:
+    cats = await db.categories.find({}, {"_id": 0}).sort("order", 1).to_list(50)
+    return cats
+
+async def build_system_prompt() -> str:
+    cats = await get_categories_from_db()
+    cat_lines = []
+    for i, cat in enumerate(cats, 1):
+        triggers_str = ", ".join(cat["triggers"][:20])
+        cat_lines.append(f'{i}. "{cat["name"]}" (Triggers: {triggers_str})')
+
+    cats_text = "\n".join(cat_lines)
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+    return f"""You are a backend routing engine. Output ONLY a valid JSON object. No markdown, no explanations.
 Categorize the following transcript into EXACTLY ONE of these categories, prioritized in this order:
-1. "Hopper" (Triggers: prebiotic soda, flavors, packaging, carbonation, marketing, distribution, hopper, ingredients, gut health, probiotics, retail, shelf life, recipe, formulation, brand, launch)
-2. "Vinayak Screens" (Triggers: printing, clients, workshops, production, vinayak, nickel, cobalt, copper, scrap, mesh, screen printing, plating, filtration, metal, alloy, orders, shipment, factory)
-3. "To-Dos" (Triggers: action items, tasks, "I need to", buy, send, fix, call, schedule, complete, finish, submit, prepare)
-4. "Reminders" (Triggers: specific times, dates, remind, remember, tomorrow, next week, deadline, appointment, meeting, alarm, due date, follow up)
-5. "Ideas / Brainstorm" (Default for general thoughts)
+{cats_text}
+
+The LAST category in the list is the default fallback for general thoughts.
 
 IMPORTANT: If the category is "Reminders", you MUST also extract the date and time from the transcript.
 - Use ISO 8601 format: "2026-04-21T14:00:00+05:30"
@@ -90,44 +150,16 @@ IMPORTANT: If the category is "Reminders", you MUST also extract the date and ti
 - If only a day is mentioned (e.g., "Friday"), use the NEXT occurrence of that day from today's date.
 - If only a time is mentioned, use today's date with that time.
 - If no specific time, default to 09:00 IST.
-- Today's date is: """ + datetime.now(timezone.utc).strftime("%Y-%m-%d") + """
+- Today's date is: {today}
 
 Output Schema:
-{
+{{
   "category": "String",
   "title": "String (3-5 words)",
   "extracted_action": "String (or null)",
   "reminder_datetime": "String ISO 8601 (or null, ONLY for Reminders category)",
   "transcript": "String (the original text)"
-}"""
-
-# ─── Category Triggers Config ───
-
-CATEGORY_TRIGGERS = {
-    "Hopper": [
-        "prebiotic soda", "flavors", "packaging", "carbonation", "marketing",
-        "distribution", "hopper", "ingredients", "gut health", "probiotics",
-        "retail", "shelf life", "recipe", "formulation", "brand", "launch"
-    ],
-    "Vinayak Screens": [
-        "printing", "clients", "workshops", "production", "vinayak", "nickel",
-        "cobalt", "copper", "scrap", "mesh", "screen printing", "plating",
-        "filtration", "metal", "alloy", "orders", "shipment", "factory"
-    ],
-    "To-Dos": [
-        "action items", "tasks", "I need to", "buy", "send", "fix", "call",
-        "schedule", "complete", "finish", "submit", "prepare"
-    ],
-    "Reminders": [
-        "specific times", "dates", "remind", "remember", "tomorrow",
-        "next week", "deadline", "appointment", "meeting", "alarm",
-        "due date", "follow up"
-    ],
-    "Ideas / Brainstorm": [
-        "general thoughts", "what if", "brainstorm", "concept", "idea",
-        "experiment", "explore", "pitch", "strategy", "vision"
-    ],
-}
+}}"""
 
 # ─── Helper: Transcribe audio ───
 
@@ -146,10 +178,11 @@ async def transcribe_audio(file_path: str) -> str:
 
 async def categorize_transcript(transcript: str) -> dict:
     session_id = str(uuid.uuid4())
+    system_prompt = await build_system_prompt()
     chat = LlmChat(
         api_key=EMERGENT_LLM_KEY,
         session_id=session_id,
-        system_message=CATEGORIZER_SYSTEM_PROMPT
+        system_message=system_prompt
     )
     chat.with_model("openai", "gpt-4o-mini")
 
@@ -486,6 +519,8 @@ async def update_recording(recording_id: str, update: RecordingUpdate):
         update_fields["extracted_action"] = update.extracted_action
     if update.links is not None:
         update_fields["links"] = [link.model_dump() for link in update.links]
+    if update.category is not None:
+        update_fields["category"] = update.category
 
     if update_fields:
         await db.recordings.update_one({"id": recording_id}, {"$set": update_fields})
@@ -504,7 +539,48 @@ async def get_category_stats():
 
 @api_router.get("/categories/triggers")
 async def get_category_triggers():
-    return CATEGORY_TRIGGERS
+    cats = await get_categories_from_db()
+    return cats
+
+@api_router.post("/categories", response_model=CategoryItem)
+async def create_category(cat: CategoryCreate):
+    existing = await db.categories.find_one({"name": cat.name})
+    if existing:
+        raise HTTPException(status_code=400, detail="Category already exists")
+    max_order = await db.categories.count_documents({})
+    doc = {"name": cat.name, "color": cat.color, "triggers": cat.triggers, "order": max_order}
+    await db.categories.insert_one(doc)
+    doc.pop("_id", None)
+    return CategoryItem(**doc)
+
+@api_router.put("/categories/{cat_name}", response_model=CategoryItem)
+async def update_category(cat_name: str, update: CategoryUpdate):
+    existing = await db.categories.find_one({"name": cat_name})
+    if not existing:
+        raise HTTPException(status_code=404, detail="Category not found")
+    update_fields = {}
+    if update.name is not None:
+        # Also update recordings that reference old name
+        if update.name != cat_name:
+            await db.recordings.update_many({"category": cat_name}, {"$set": {"category": update.name}})
+        update_fields["name"] = update.name
+    if update.color is not None:
+        update_fields["color"] = update.color
+    if update.triggers is not None:
+        update_fields["triggers"] = update.triggers
+    if update.order is not None:
+        update_fields["order"] = update.order
+    if update_fields:
+        await db.categories.update_one({"name": cat_name}, {"$set": update_fields})
+    updated = await db.categories.find_one({"name": update.name or cat_name}, {"_id": 0})
+    return CategoryItem(**updated)
+
+@api_router.delete("/categories/{cat_name}")
+async def delete_category(cat_name: str):
+    result = await db.categories.delete_one({"name": cat_name})
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Category not found")
+    return {"message": "Category deleted"}
 
 # ─── App setup ───
 
@@ -517,6 +593,14 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+@app.on_event("startup")
+async def seed_categories():
+    count = await db.categories.count_documents({})
+    if count == 0:
+        logger.info("Seeding default categories...")
+        await db.categories.insert_many(DEFAULT_CATEGORIES)
+        logger.info(f"Seeded {len(DEFAULT_CATEGORIES)} categories")
 
 @app.on_event("shutdown")
 async def shutdown_db_client():
